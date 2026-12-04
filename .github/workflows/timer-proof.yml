@@ -1,0 +1,43 @@
+name: Verify GitHub timer delivery
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+    inputs:
+      start_successor:
+        description: Start one additional proof run
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+  cron:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo 'GitHub delivered a schedule event'
+
+  timer:
+    if: github.event_name == 'workflow_dispatch'
+    environment:
+      name: timer-proof
+      deployment: false
+    permissions:
+      actions: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo 'GitHub released the waiting job'
+      - name: Start one successor
+        if: inputs.start_successor && github.run_attempt == 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --method POST \
+            -H 'X-GitHub-Api-Version: 2026-03-10' \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/timer-proof.yml/dispatches" \
+            -f ref=main -F 'inputs[start_successor]=false' \
+            --jq '.html_url'

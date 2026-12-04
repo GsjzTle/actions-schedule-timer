@@ -1,0 +1,55 @@
+name: Check-in timer
+
+on:
+  workflow_dispatch:
+    inputs:
+      repeat:
+        description: Start the next timer after this one
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: check-in-timer
+  cancel-in-progress: false
+
+jobs:
+  dispatch:
+    if: github.ref == 'refs/heads/main'
+    environment:
+      name: check-in
+      deployment: false
+    permissions:
+      actions: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verify the dispatch credential
+        env:
+          GH_TOKEN: ${{ secrets.CHECK_IN_DISPATCH_TOKEN }}
+          CHECK_IN_REPOSITORY: ${{ secrets.CHECK_IN_REPOSITORY }}
+        run: |
+          if [[ -z "$GH_TOKEN" || -z "$CHECK_IN_REPOSITORY" ]]; then
+            echo '::error::The check-in environment needs its dispatch credential and destination.'
+            exit 1
+          fi
+          gh api "repos/$CHECK_IN_REPOSITORY/actions/workflows/telegram-check-in.yml" --silent
+      - name: Start the next timer
+        if: inputs.repeat && github.run_attempt == 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --method POST --silent \
+            -H 'X-GitHub-Api-Version: 2026-03-10' \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/check-in-timer.yml/dispatches" \
+            -f ref=main -F 'inputs[repeat]=true'
+      - name: Start the private check-in workflow
+        env:
+          GH_TOKEN: ${{ secrets.CHECK_IN_DISPATCH_TOKEN }}
+          CHECK_IN_REPOSITORY: ${{ secrets.CHECK_IN_REPOSITORY }}
+        run: |
+          gh api --method POST --silent \
+            -H 'X-GitHub-Api-Version: 2026-03-10' \
+            "repos/$CHECK_IN_REPOSITORY/actions/workflows/telegram-check-in.yml/dispatches" \
+            -f ref=main
